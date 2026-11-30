@@ -192,7 +192,7 @@ export async function POST(req: NextRequest) {
     { headers: { Authorization: `Bearer ${vercelToken}` } }
   );
   const existingData = existingRes.ok ? await existingRes.json().catch(() => ({})) : {};
-  const existingEnvs: Array<{ id: string; key: string; target: string[] }> = existingData?.envs ?? [];
+  const existingEnvs: Array<{ id: string; key: string; target: string[]; type?: string }> = existingData?.envs ?? [];
 
   // push each var to Vercel API — create or update if already exists
   for (const [key, value] of Object.entries(envVars)) {
@@ -213,7 +213,11 @@ export async function POST(req: NextRequest) {
       body: JSON.stringify({
         key,
         value,
-        type: ENCRYPTED_VARS.has(key) ? "encrypted" : "plain",
+        // FORK PATCH: when updating an existing var, keep its current type.
+        // Vars created by the Neon integration (DATABASE_URL) or by hand as
+        // "sensitive" cannot change type via the API ("You cannot change the
+        // type of a Sensitive Environment Variable"), which blocked Apply.
+        type: existing?.type ?? (ENCRYPTED_VARS.has(key) ? "encrypted" : "plain"),
         target: ["production"],
       }),
     });
