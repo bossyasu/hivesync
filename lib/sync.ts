@@ -162,78 +162,30 @@ export function getVenueTimezone(venue: FoursquareVenue): string {
 }
 
 export function formatEventDescription(checkin: FoursquareCheckin): string {
-  const parts: string[] = [];
-
-  if (checkin.shout) {
-    parts.push(`💬 ${checkin.shout}`);
+  // FORK PATCH (lifelog format): "@<venue>" + venue link + check-in id,
+  // matching the existing "foursquare" calendar events.
+  const venue = checkin.venue;
+  const head = `@${venue?.name ?? "Swarm check-in"}`;
+  const lines: string[] = [];
+  if (venue?.id) {
+    lines.push(`Venue: https://foursquare.com/v/${venue.id}`);
   }
-
-  if (checkin.score?.scores?.length) {
-    const scores = checkin.score.scores;
-    const bullets = scores.length === 1
-      ? `${scores[0].message}${scores[0].points != null ? ` (+${scores[0].points})` : ""}`
-      : scores.map((s) => `• ${s.message}${s.points != null ? ` (+${s.points})` : ""}`).join("\n");
-
-    const coinsPart = checkin.score.total != null ? `💰 ${checkin.score.total} coins` : null;
-    const stickerBonus = checkin.stickerPowerup?.title
-      ? `🎫 ${checkin.stickerPowerup.title}`
-      : checkin.stickerPowerup?.value != null
-      ? `🎫 ${checkin.stickerPowerup.value}x sticker bonus`
-      : null;
-    const coinLine = [coinsPart, stickerBonus].filter(Boolean).join(" · ");
-
-    parts.push(coinLine ? `${bullets}\n\n${coinLine}` : bullets);
+  // FORK PATCH (user request, 2026-11-30): exact-pin Google Maps link
+  // built from the Foursquare venue coordinates.
+  const lat = venue?.location?.lat;
+  const lng = venue?.location?.lng;
+  if (lat != null && lng != null) {
+    lines.push(`Map: https://www.google.com/maps/search/?api=1&query=${lat},${lng}`);
   }
-
-  // collect friend names from tagged friends + overlapping check-ins (deduped, sorted)
-  const friendNames: string[] = [];
-
-  if (checkin.with?.length) {
-    for (const user of checkin.with) {
-      const name = [user.firstName, user.lastName].filter(Boolean).join(" ");
-      if (name) friendNames.push(name);
-    }
-  }
-
-  if (checkin.overlaps?.items?.length) {
-    for (const overlap of checkin.overlaps.items) {
-      if (overlap.user) {
-        const name = [overlap.user.firstName, overlap.user.lastName]
-          .filter(Boolean)
-          .join(" ");
-        if (name) friendNames.push(name);
-      }
-    }
-  }
-
-  if (friendNames.length) {
-    const sorted = Array.from(new Set(friendNames)).sort();
-    parts.push(`👥 with ${sorted.join(", ")}`);
-  }
-
-  if (checkin.likes && checkin.likes.count > 0) {
-    const likerNames: string[] = [];
-    for (const group of checkin.likes.groups ?? []) {
-      for (const user of group.items ?? []) {
-        const name = [user.firstName, user.lastName].filter(Boolean).join(" ");
-        if (name) likerNames.push(name);
-      }
-    }
-    if (likerNames.length) {
-      parts.push(`❤️ liked by ${likerNames.join(", ")}`);
-    } else {
-      parts.push(`❤️ ${checkin.likes.count} like${checkin.likes.count !== 1 ? "s" : ""}`);
-    }
-  }
-
-  if (checkin.venue?.id) {
-    parts.push(`https://foursquare.com/v/${checkin.venue.id}`);
-  }
-
-  return parts.join("\n\n");
+  lines.push(`swarm-checkin-id: ${checkin.id}`);
+  return `${head}\n\n${lines.join("\n")}`;
 }
 
 export function formatEventLocation(venue: FoursquareVenue): string {
+  // Upstream default kept on purpose (user preference, 2026-11-30):
+  // "venue name, address" so the calendar location resolves to the
+  // actual place in Google Maps. (The older calendar format used the
+  // venue name only.)
   const loc = venue.location;
   if (!loc) return venue.name;
 
@@ -400,7 +352,7 @@ async function createCalendarEvent(
   const timezone = venue ? getVenueTimezone(venue) : "UTC";
 
   const startMs = checkin.createdAt * 1000;
-  const endMs = startMs + 15 * 60 * 1000; // +15 min
+  const endMs = startMs; // FORK PATCH: point event, matches existing calendar format
 
   const toRfc3339 = (ms: number, tz: string) => {
     // format as local time in the venue's timezone
@@ -419,7 +371,7 @@ async function createCalendarEvent(
   };
 
   const eventBody: calendar_v3.Schema$Event = {
-    summary: checkin.isMayor ? `${venue?.name ?? "Swarm check-in"} 👑` : (venue?.name ?? "Swarm check-in"),
+    summary: `@${venue?.name ?? "Swarm check-in"}`, // FORK PATCH: "@<venue>" title format
     description: formatEventDescription(checkin),
     location: venue ? formatEventLocation(venue) : undefined,
     start: {
